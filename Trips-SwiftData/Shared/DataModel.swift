@@ -19,14 +19,14 @@ actor DataModel {
 
     private init() {}
 
-    nonisolated lazy var modelContainer: ModelContainer = {
-        let modelContainer: ModelContainer
+    nonisolated var modelContainer: ModelContainer { Self._modelContainer }
+
+    private static let _modelContainer: ModelContainer = {
         do {
             let configuration = DittoStoreConfiguration(name: "Online Playground", schema: Schema([Trip.self, LivingAccommodation.self, BucketListItem.self]), fileURL: try FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: false).appendingPathComponent("Testing"))
-            modelContainer = try ModelContainer(for: Trip.self, configurations: configuration)
+            return try ModelContainer(for: Trip.self, configurations: configuration)
         } catch {
             fatalError("Failed to create the model container: \(error)")
         }
-        return modelContainer
     }()
 }

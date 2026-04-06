@@ -12,7 +12,7 @@ import DittoSwift
 import DictionaryCoder
 
 final class DittoStoreConfiguration: DataStoreConfiguration {
-    typealias StoreType = DittoStore
+    typealias Store = DittoStore
 
     var name: String
     var schema: Schema?
@@ -75,8 +75,7 @@ final class DittoStore: DataStore {
 
         try self.write(serializedTrips)
         return DataStoreSaveChangesResult<Snapshot>(for: self.identifier,
-                                                           remappedPersistentIdentifiers: remappedIdentifiers,
-                                                           deletedIdentifiers: request.deleted.map({ $0.persistentIdentifier }))
+                                                           remappedIdentifiers: remappedIdentifiers)
     }
 
     func fetch<T>(_ request: DataStoreFetchRequest<T>) throws -> DataStoreFetchResult<T, Snapshot> where T : PersistentModel {
@@ -89,7 +88,13 @@ final class DittoStore: DataStore {
         let objs = try self.read()
         // With the fetch request we would need to support predicates so that someone can get the data that they want with the fetch.
         //let objs = try! DittoManager.shared.read()
-        let snapshots = objs.values.map({ $0 })
+
+        // Filter fetchedSnapshots to only the requested entity type. Without this,
+        // SwiftData attempts to materialize unrelated entity types and crashes.
+        // See: https://developer.apple.com/forums/thread/769717
+        let snapshots = objs.values.filter {
+            $0.persistentIdentifier.entityName == String(describing: T.self)
+        }
         return DataStoreFetchResult(descriptor: request.descriptor, fetchedSnapshots: snapshots, relatedSnapshots: objs)
     }
 
