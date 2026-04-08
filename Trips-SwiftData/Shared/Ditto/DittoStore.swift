@@ -73,6 +73,12 @@ final class DittoStore: DataStore {
             //try DittoManager.shared.evict(snapshot)
         }
 
+        // Rewrite stale temporary identifiers in relationship references
+        // to their permanent counterparts before persisting to disk.
+        if !remappedIdentifiers.isEmpty {
+            serializedTrips = try Self.remapRelationshipReferences(in: serializedTrips, using: remappedIdentifiers)
+        }
+
         try self.write(serializedTrips)
         return DataStoreSaveChangesResult<Snapshot>(for: self.identifier,
                                                            remappedIdentifiers: remappedIdentifiers)
@@ -96,6 +102,46 @@ final class DittoStore: DataStore {
             $0.persistentIdentifier.entityName == String(describing: T.self)
         }
         return DataStoreFetchResult(descriptor: request.descriptor, fetchedSnapshots: snapshots, relatedSnapshots: objs)
+    }
+
+    /// Re-encodes snapshots, replacing temporary identifier references with
+    /// their permanent counterparts so relationships resolve on the next read.
+    private static func remapRelationshipReferences(
+        in snapshots: [PersistentIdentifier: Snapshot],
+        using remappedIdentifiers: [PersistentIdentifier: PersistentIdentifier]
+    ) throws -> [PersistentIdentifier: Snapshot] {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = .sortedKeys
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+
+        // Build find/replace pairs from the identifier remapping
+        var replacements = [(String, String)]()
+        for (oldId, newId) in remappedIdentifiers {
+            let oldJson = String(data: try encoder.encode(oldId), encoding: .utf8)!
+            let newJson = String(data: try encoder.encode(newId), encoding: .utf8)!
+            replacements.append((oldJson, newJson))
+        }
+
+        var result = [PersistentIdentifier: Snapshot]()
+        for (id, snapshot) in snapshots {
+            var json = String(data: try encoder.encode(snapshot), encoding: .utf8)!
+            var changed = false
+            for (oldJson, newJson) in replacements {
+                if json.contains(oldJson) {
+                    json = json.replacingOccurrences(of: oldJson, with: newJson)
+                    changed = true
+                }
+            }
+            if changed {
+                result[id] = try decoder.decode(Snapshot.self, from: json.data(using: .utf8)!)
+            } else {
+                result[id] = snapshot
+            }
+        }
+        return result
     }
 
     func read() throws -> [PersistentIdentifier: Snapshot] {
